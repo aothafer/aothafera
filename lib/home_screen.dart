@@ -243,15 +243,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ChallengeProvider>();
+    final activeChallenges = provider.visibleChallenges;
+    final challengesByGroup = <String, List<Challenge>>{};
+    for (final challenge in activeChallenges) {
+      final groupId = challenge.groupId;
+      if (groupId != null) {
+        challengesByGroup
+            .putIfAbsent(groupId, () => <Challenge>[])
+            .add(challenge);
+      }
+    }
     final items = <_HomeDashboardItem>[];
     for (final group in provider.groups) {
-      final members = provider.visibleChallenges
-          .where((challenge) => challenge.groupId == group.id)
-          .toList();
-      if (members.isNotEmpty) items.add(_HomeDashboardItem.group(group, members));
+      final members = challengesByGroup[group.id];
+      if (members != null && members.isNotEmpty) {
+        items.add(_HomeDashboardItem.group(group, members));
+      }
     }
-    for (final challenge in provider.visibleChallenges.where((c) => c.groupId == null)) {
-      items.add(_HomeDashboardItem.challenge(challenge));
+    for (final challenge in activeChallenges) {
+      if (challenge.groupId == null) {
+        items.add(_HomeDashboardItem.challenge(challenge));
+      }
     }
     final pageCount = (items.length / _itemsPerPage).ceil();
     if (pageCount > 0 && _challengePage >= pageCount && !_pageClampQueued) {
@@ -289,10 +301,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: PageView.builder(
                           controller: _challengePageController,
                           itemCount: pageCount,
-                          onPageChanged: (page) => setState(() => _challengePage = page),
+                          onPageChanged: (page) =>
+                              setState(() => _challengePage = page),
                           itemBuilder: (context, page) {
                             final start = page * _itemsPerPage;
-                            final end = (start + _itemsPerPage).clamp(0, items.length).toInt();
+                            final end = (start + _itemsPerPage)
+                                .clamp(0, items.length)
+                                .toInt();
                             return ListView.builder(
                               padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
                               itemCount: end - start,
@@ -307,7 +322,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                       MaterialPageRoute(
                                         builder: (_) => ChallengeGroupScreen(
                                           groupId: item.group!.id,
-                                          onLog: (id) => _logProgress(context, id),
+                                          onLog: (id) =>
+                                              _logProgress(context, id),
                                         ),
                                       ),
                                     ),
@@ -317,9 +333,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                 return _ChallengeCard(
                                   key: ValueKey(challenge.id),
                                   challenge: challenge,
-                                  onLog: () => _logProgress(context, challenge.id),
-                                  onFinish: () => context.read<ChallengeProvider>().finishChallenge(challenge.id),
-                                  onDelete: () => context.read<ChallengeProvider>().removeChallenge(challenge.id),
+                                  onLog: () =>
+                                      _logProgress(context, challenge.id),
+                                  onFinish: () => context
+                                      .read<ChallengeProvider>()
+                                      .finishChallenge(challenge.id),
+                                  onDelete: () => context
+                                      .read<ChallengeProvider>()
+                                      .removeChallenge(challenge.id),
                                 );
                               },
                             );
@@ -330,10 +351,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         _ChallengePageControls(
                           currentPage: _challengePage,
                           pageCount: pageCount,
-                          onPrevious: () => _challengePageController.previousPage(
-                            duration: const Duration(milliseconds: 250),
-                            curve: Curves.easeOut,
-                          ),
+                          onPrevious: () =>
+                              _challengePageController.previousPage(
+                                duration: const Duration(milliseconds: 250),
+                                curve: Curves.easeOut,
+                              ),
                           onNext: () => _challengePageController.nextPage(
                             duration: const Duration(milliseconds: 250),
                             curve: Curves.easeOut,
@@ -353,7 +375,11 @@ class _HomeDashboardItem {
   final Challenge? challenge;
   final List<Challenge> challenges;
 
-  const _HomeDashboardItem._({this.group, this.challenge, this.challenges = const []});
+  const _HomeDashboardItem._({
+    this.group,
+    this.challenge,
+    this.challenges = const [],
+  });
 
   factory _HomeDashboardItem.group(Group group, List<Challenge> challenges) =>
       _HomeDashboardItem._(group: group, challenges: challenges);
@@ -389,7 +415,10 @@ class _ChallengePageControls extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('صفحة ${currentPage + 1} من $pageCount', style: const TextStyle(color: AppColors.muted)),
+              Text(
+                'صفحة ${currentPage + 1} من $pageCount',
+                style: const TextStyle(color: AppColors.muted),
+              ),
               const SizedBox(height: 5),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -401,7 +430,9 @@ class _ChallengePageControls extends StatelessWidget {
                       width: page == currentPage ? 16 : 6,
                       height: 6,
                       decoration: BoxDecoration(
-                        color: page == currentPage ? AppColors.mustard : AppColors.track,
+                        color: page == currentPage
+                            ? AppColors.mustard
+                            : AppColors.track,
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
@@ -425,13 +456,25 @@ class _GroupDashboardCard extends StatelessWidget {
   final List<Challenge> challenges;
   final VoidCallback? onTap;
 
-  const _GroupDashboardCard({required this.group, required this.challenges, this.onTap});
+  const _GroupDashboardCard({
+    required this.group,
+    required this.challenges,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final target = challenges.fold<int>(0, (sum, challenge) => sum + challenge.targetMax);
-    final done = challenges.fold<int>(0, (sum, challenge) => sum + challenge.totalDone);
-    final progress = target == 0 ? 0.0 : (done / target).clamp(0.0, 1.0).toDouble();
+    final target = challenges.fold<int>(
+      0,
+      (sum, challenge) => sum + challenge.targetMin,
+    );
+    final done = challenges.fold<int>(
+      0,
+      (sum, challenge) => sum + challenge.totalDone,
+    );
+    final progress = target == 0
+        ? 0.0
+        : (done / target).clamp(0.0, 1.0).toDouble();
     final percent = (progress * 100).round();
     return Card(
       color: AppColors.surface,
@@ -445,19 +488,42 @@ class _GroupDashboardCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                const CircleAvatar(
-                  backgroundColor: AppColors.track,
-                  child: Icon(Icons.folder_copy_outlined, color: AppColors.mustard),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
-                  Text('${challenges.length} تحديات نشطة', style: const TextStyle(color: AppColors.muted)),
-                ])),
-                Text('$percent%', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.mustard)),
-                if (onTap != null) const Icon(Icons.chevron_left, color: AppColors.muted),
-              ]),
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: AppColors.track,
+                    child: Icon(
+                      Icons.folder_copy_outlined,
+                      color: AppColors.mustard,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          group.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        Text(
+                          '${challenges.length} تحديات نشطة',
+                          style: const TextStyle(color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    '$percent%',
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(color: AppColors.mustard),
+                  ),
+                  if (onTap != null)
+                    const Icon(Icons.chevron_left, color: AppColors.muted),
+                ],
+              ),
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
@@ -469,7 +535,10 @@ class _GroupDashboardCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Text('$done / $target إنجازًا ضمن المجموعة', style: const TextStyle(color: AppColors.muted)),
+              Text(
+                '$done / $target من الحد الأدنى للمجموعة',
+                style: const TextStyle(color: AppColors.muted),
+              ),
             ],
           ),
         ),
@@ -482,31 +551,43 @@ class ChallengeGroupScreen extends StatelessWidget {
   final String groupId;
   final Future<void> Function(String id) onLog;
 
-  const ChallengeGroupScreen({super.key, required this.groupId, required this.onLog});
+  const ChallengeGroupScreen({
+    super.key,
+    required this.groupId,
+    required this.onLog,
+  });
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ChallengeProvider>();
     final group = provider.groupById(groupId);
-    final challenges = provider.visibleChallenges.where((challenge) => challenge.groupId == groupId).toList();
+    final challenges = provider.visibleChallenges
+        .where((challenge) => challenge.groupId == groupId)
+        .toList();
+    final headerCount = group == null ? 0 : 1;
     return Scaffold(
       appBar: AppBar(title: Text(group?.title ?? 'تحديات المجموعة')),
       body: challenges.isEmpty
           ? const Center(child: Text('لا توجد تحديات نشطة في هذه المجموعة.'))
-          : ListView(
+          : ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-              children: [
-                if (group != null)
-                  _GroupDashboardCard(group: group, challenges: challenges),
-                for (final challenge in challenges)
-                  _ChallengeCard(
-                    key: ValueKey(challenge.id),
-                    challenge: challenge,
-                    onLog: () => onLog(challenge.id),
-                    onFinish: () => provider.finishChallenge(challenge.id),
-                    onDelete: () => provider.removeChallenge(challenge.id),
-                  ),
-              ],
+              itemCount: challenges.length + headerCount,
+              itemBuilder: (context, index) {
+                if (headerCount == 1 && index == 0) {
+                  return _GroupDashboardCard(
+                    group: group!,
+                    challenges: challenges,
+                  );
+                }
+                final challenge = challenges[index - headerCount];
+                return _ChallengeCard(
+                  key: ValueKey(challenge.id),
+                  challenge: challenge,
+                  onLog: () => onLog(challenge.id),
+                  onFinish: () => provider.finishChallenge(challenge.id),
+                  onDelete: () => provider.removeChallenge(challenge.id),
+                );
+              },
             ),
     );
   }
@@ -567,7 +648,9 @@ class _HeaderBannerState extends State<_HeaderBanner> {
                       width: _page == index ? 17 : 6,
                       height: 6,
                       decoration: BoxDecoration(
-                        color: _page == index ? AppColors.mustard : AppColors.muted.withValues(alpha: .65),
+                        color: _page == index
+                            ? AppColors.mustard
+                            : AppColors.muted.withValues(alpha: .65),
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
@@ -580,7 +663,8 @@ class _HeaderBannerState extends State<_HeaderBanner> {
             child: IconButton(
               tooltip: 'الصفحة الرئيسية',
               icon: const Icon(Icons.home_outlined, color: AppColors.cream),
-              onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+              onPressed: () =>
+                  Navigator.of(context).popUntil((route) => route.isFirst),
             ),
           ),
           Positioned(
@@ -607,17 +691,56 @@ class _PaintingBannerPage extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      Image.asset('assets/images/header.jpg', fit: BoxFit.cover, alignment: const Alignment(-0.2, 0)),
-      Positioned(top: 0, left: 0, right: 0, height: 100, child: DecoratedBox(
-        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [AppColors.bg, AppColors.bg.withValues(alpha: 0)])),
-      )),
-      Positioned(bottom: 0, left: 0, right: 0, height: 140, child: DecoratedBox(
-        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [AppColors.bg.withValues(alpha: 0), AppColors.bg])),
-      )),
-      Positioned(right: 20, bottom: 18, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('تحدياتي', style: Theme.of(context).textTheme.headlineMedium),
-        Text('كل يوم خطوة', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.muted)),
-      ])),
+      Image.asset(
+        'assets/images/header.jpg',
+        fit: BoxFit.cover,
+        alignment: const Alignment(-0.2, 0),
+      ),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 100,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [AppColors.bg, AppColors.bg.withValues(alpha: 0)],
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        bottom: 0,
+        left: 0,
+        right: 0,
+        height: 140,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [AppColors.bg.withValues(alpha: 0), AppColors.bg],
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        right: 20,
+        bottom: 18,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('تحدياتي', style: Theme.of(context).textTheme.headlineMedium),
+            Text(
+              'كل يوم خطوة',
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: AppColors.muted),
+            ),
+          ],
+        ),
+      ),
     ],
   );
 }
@@ -639,49 +762,130 @@ class _ScheduleBannerPage extends StatelessWidget {
       child: InkWell(
         onTap: () => Navigator.push<void>(
           context,
-          MaterialPageRoute(builder: (_) => ScheduleDetailScreen(scheduleId: schedule.id)),
+          MaterialPageRoute(
+            builder: (_) => ScheduleDetailScreen(scheduleId: schedule.id),
+          ),
         ),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset('assets/images/header.jpg', fit: BoxFit.cover, alignment: const Alignment(-0.2, 0)),
-            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xCC221C19), Color(0xB3221C19), Color(0xF5221C19)]))),
+            Image.asset(
+              'assets/images/header.jpg',
+              fit: BoxFit.cover,
+              alignment: const Alignment(-0.2, 0),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xCC221C19),
+                    Color(0xB3221C19),
+                    Color(0xF5221C19),
+                  ],
+                ),
+              ),
+            ),
             Positioned(
               right: 20,
               left: 20,
               top: MediaQuery.of(context).padding.top + 50,
               bottom: 26,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Icon(Icons.calendar_month, color: AppColors.mustard),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(schedule.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge)),
-                  Text(schedule.period.label, style: const TextStyle(color: AppColors.tealLight, fontWeight: FontWeight.w700)),
-                ]),
-                const SizedBox(height: 6),
-                Text(_arabicBannerDate(date), style: const TextStyle(color: AppColors.muted)),
-                const SizedBox(height: 12),
-                if (entries.isEmpty)
-                  const Expanded(child: Center(child: Text('اليوم ده فاضي في جدولك\nاضغط عشان تشوف جدولك كامل', textAlign: TextAlign.center, style: TextStyle(color: AppColors.cream, height: 1.8))))
-                else ...[
-                  Text('${entries.length} ${entries.length == 1 ? 'موعد' : 'مواعيد'} اليوم', style: const TextStyle(color: AppColors.cream)),
-                  const SizedBox(height: 8),
-                  for (final entry in entries.take(2))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 5),
-                      child: Row(children: [
-                        const Icon(Icons.circle, size: 7, color: AppColors.terracotta),
-                        const SizedBox(width: 8),
-                        Text('${_time(entry.startMinute, context)}  ', style: const TextStyle(color: AppColors.mustard, fontWeight: FontWeight.w700)),
-                        Expanded(child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.calendar_month,
+                        color: AppColors.mustard,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          schedule.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      Text(
+                        schedule.period.label,
+                        style: const TextStyle(
+                          color: AppColors.tealLight,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _arabicBannerDate(date),
+                    style: const TextStyle(color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 12),
+                  if (entries.isEmpty)
+                    const Expanded(
+                      child: Center(
+                        child: Text(
+                          'اليوم ده فاضي في جدولك\nاضغط عشان تشوف جدولك كامل',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.cream, height: 1.8),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      '${entries.length} ${entries.length == 1 ? 'موعد' : 'مواعيد'} اليوم',
+                      style: const TextStyle(color: AppColors.cream),
                     ),
-                  if (entries.length > 2)
-                    Text('+${entries.length - 2} مواعيد أخرى · اضغط لعرض اليوم كاملًا', style: const TextStyle(color: AppColors.tealLight)),
-                  const Spacer(),
-                  const Align(alignment: Alignment.centerLeft, child: Icon(Icons.open_in_full, size: 18, color: AppColors.mustard)),
+                    const SizedBox(height: 8),
+                    for (final entry in entries.take(2))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.circle,
+                              size: 7,
+                              color: AppColors.terracotta,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${_time(entry.startMinute, context)}  ',
+                              style: const TextStyle(
+                                color: AppColors.mustard,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                entry.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (entries.length > 2)
+                      Text(
+                        '+${entries.length - 2} مواعيد أخرى · اضغط لعرض اليوم كاملًا',
+                        style: const TextStyle(color: AppColors.tealLight),
+                      ),
+                    const Spacer(),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Icon(
+                        Icons.open_in_full,
+                        size: 18,
+                        color: AppColors.mustard,
+                      ),
+                    ),
+                  ],
                 ],
-              ]),
+              ),
             ),
           ],
         ),
@@ -691,8 +895,29 @@ class _ScheduleBannerPage extends StatelessWidget {
 }
 
 String _arabicBannerDate(DateTime date) {
-  const weekdays = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
-  const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const weekdays = [
+    'الاثنين',
+    'الثلاثاء',
+    'الأربعاء',
+    'الخميس',
+    'الجمعة',
+    'السبت',
+    'الأحد',
+  ];
+  const months = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
   return '${weekdays[date.weekday - 1]} ${date.day} ${months[date.month - 1]}';
 }
 

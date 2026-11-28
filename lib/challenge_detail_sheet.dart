@@ -97,7 +97,7 @@ class ChallengeDetailScreen extends StatelessWidget {
         '${c.minimumDailyCheckIn} ${c.unit}',
       ),
       ('متوسط بلوغ الحد الأدنى الكلي يوميًا', '${c.neededPerDay} ${c.unit}'),
-      ('نسبة الإنجاز من الحد الأقصى', '${(c.progress * 100).round()}٪'),
+      ('نسبة الإنجاز من الحد الأدنى', '${(c.progress * 100).round()}٪'),
     ];
 
     return Scaffold(
@@ -189,7 +189,7 @@ class GroupStatisticsScreen extends StatelessWidget {
               contentPadding: const EdgeInsets.symmetric(horizontal: 12),
               title: Text(c.title),
               subtitle: Text(
-                '${c.totalDone} من ${c.targetMin}–${c.targetMax} ${c.unit}',
+                '${c.totalDone} من الحد الأدنى ${c.targetMin} ${c.unit}',
               ),
               trailing: Text('${(c.progress * 100).round()}٪'),
               onTap: () => showChallengeDetail(context, c, accent),

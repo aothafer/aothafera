@@ -9,6 +9,9 @@ import 'models.dart';
 import 'notification_service.dart';
 import 'schedule_models.dart';
 
+String _encodeChallengeData(Map<String, Object?> snapshot) =>
+    jsonEncode(snapshot);
+
 /// Keeps challenges locally on this device and notifies the UI about changes.
 class ChallengeProvider extends ChangeNotifier {
   final List<Challenge> _challenges = [];
@@ -18,6 +21,8 @@ class ChallengeProvider extends ChangeNotifier {
   Timer? _expirationTimer;
   int _nextColor = 0;
   int _nextGroupId = 0;
+
+  static const _reminderRestoreBatchSize = 4;
 
   List<Challenge> get challenges => List.unmodifiable(_challenges);
   List<Group> get groups => List.unmodifiable(_groups);
@@ -33,7 +38,8 @@ class ChallengeProvider extends ChangeNotifier {
     '${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}challenge_data.json',
   );
 
-  /// Load saved state before showing the app, then restore its scheduled reminders.
+  /// Load saved state before showing the app. Reminder restoration continues
+  /// in the background so a large reminder set does not delay the first frame.
   Future<void> load() async {
     try {
       final file = await _dataFile;
@@ -66,28 +72,45 @@ class ChallengeProvider extends ChangeNotifier {
         (max, c) => c.colorIndex >= max ? c.colorIndex + 1 : max,
       );
       _nextGroupId = _groups.length;
-      for (final challenge in _challenges.where((c) => c.reminder.enabled)) {
-        if (challenge.status == ChallengeStatus.active) {
-          await NotificationService.instance.scheduleForChallenge(challenge);
-        } else {
-          await NotificationService.instance.cancelForChallenge(challenge);
-        }
-      }
       _scheduleExpirationCheck();
+      unawaited(_restoreReminders());
     } catch (error, stackTrace) {
       debugPrint('Could not load saved challenge data: $error\n$stackTrace');
     }
   }
 
+  Future<void> _restoreReminders() async {
+    final reminders = _challenges.where((c) => c.reminder.enabled).toList();
+    for (var start = 0; start < reminders.length; start += _reminderRestoreBatchSize) {
+      final end = (start + _reminderRestoreBatchSize)
+          .clamp(0, reminders.length)
+          .toInt();
+      for (final challenge in reminders.sublist(start, end)) {
+        try {
+          if (challenge.status == ChallengeStatus.active) {
+            await NotificationService.instance.scheduleForChallenge(challenge);
+          } else {
+            await NotificationService.instance.cancelForChallenge(challenge);
+          }
+        } catch (error, stackTrace) {
+          debugPrint('Could not restore reminder for ${challenge.id}: $error\n$stackTrace');
+        }
+      }
+      // Let Flutter render and process input between batches.
+      if (end < reminders.length) await Future<void>.delayed(Duration.zero);
+    }
+  }
+
   Future<void> _persist() {
-    final snapshot = jsonEncode({
+    final snapshot = <String, Object?>{
       'challenges': _challenges.map((c) => c.toJson()).toList(),
       'groups': _groups.map((g) => g.toJson()).toList(),
       'schedules': _schedules.map((schedule) => schedule.toJson()).toList(),
-    });
+    };
     _writeQueue = _writeQueue.catchError((Object _) {}).then((_) async {
+      final encoded = await compute(_encodeChallengeData, snapshot);
       final file = await _dataFile;
-      await file.writeAsString(snapshot, flush: true);
+      await file.writeAsString(encoded, flush: true);
     });
     return _writeQueue;
   }

@@ -93,10 +93,10 @@ class StatisticsScreen extends StatelessWidget {
   }
 
   int _groupPercent(List<Challenge> challenges) {
-    final maxTarget = challenges.fold<int>(0, (sum, c) => sum + c.targetMax);
-    if (maxTarget == 0) return 0;
+    final minTarget = challenges.fold<int>(0, (sum, c) => sum + c.targetMin);
+    if (minTarget == 0) return 0;
     final done = challenges.fold<int>(0, (sum, c) => sum + c.totalDone);
-    return (done * 100 / maxTarget).round();
+    return (done * 100 / minTarget).round().clamp(0, 100);
   }
 
   Challenge _buildPreviewChallenge() {

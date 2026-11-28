@@ -207,7 +207,7 @@ class Challenge {
   int get remaining => max(0, targetMin - totalDone);
 
   double get progress =>
-      targetMax == 0 ? 0.0 : (totalDone / targetMax).clamp(0.0, 1.0).toDouble();
+      targetMin == 0 ? 0.0 : (totalDone / targetMin).clamp(0.0, 1.0).toDouble();
 
   /// إجمالي أيام التحدي من أوله لآخره (شامل يوم البداية والنهاية)
   int get totalDays {

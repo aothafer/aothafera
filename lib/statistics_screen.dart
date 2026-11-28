@@ -148,7 +148,7 @@ class StatisticsScreen extends StatelessWidget {
     );
     for (var i = 0; i < amounts.length; i++) {
       if (amounts[i] == 0) continue;
-      challenge.logs.add(
+      challenge.addLog(
         LogEntry(
           date: start.add(Duration(days: i, hours: 12)),
           amount: amounts[i],

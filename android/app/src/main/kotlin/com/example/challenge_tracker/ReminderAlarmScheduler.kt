@@ -42,6 +42,41 @@ internal object ReminderAlarmScheduler {
         return scheduleRecord(context, record)
     }
 
+    fun scheduleAll(context: Context, alarms: List<Map<String, Any?>>): Boolean {
+        val schedules = readSchedules(context)
+        var exact = true
+        val now = System.currentTimeMillis()
+
+        for (alarm in alarms) {
+            val id = (alarm["id"] as? Number)?.toInt()
+                ?: error("Missing alarm id")
+            val atMillis = (alarm["atMillis"] as? Number)?.toLong()
+                ?: error("Missing alarm time")
+            if (atMillis <= now) {
+                schedules.remove(id.toString())
+                cancelPendingIntent(context, id)
+                continue
+            }
+
+            val record = JSONObject()
+                .put("id", id)
+                .put("atMillis", atMillis)
+                .put("title", alarm["title"] as? String ?: "حان وقت تحديك")
+                .put("body", alarm["body"] as? String ?: "افتح التطبيق وسجّل تقدمك")
+                .put("year", (alarm["year"] as? Number)?.toInt() ?: error("Missing year"))
+                .put("month", (alarm["month"] as? Number)?.toInt() ?: error("Missing month"))
+                .put("day", (alarm["day"] as? Number)?.toInt() ?: error("Missing day"))
+                .put("hour", (alarm["hour"] as? Number)?.toInt() ?: error("Missing hour"))
+                .put("minute", (alarm["minute"] as? Number)?.toInt() ?: error("Missing minute"))
+                .put("challengeId", alarm["challengeId"] as? String)
+            schedules.put(id.toString(), record)
+            exact = scheduleRecord(context, record) && exact
+        }
+
+        saveSchedules(context, schedules)
+        return exact
+    }
+
     fun cancelChallenge(context: Context, challengeId: String) {
         val schedules = readSchedules(context)
         val keys = schedules.keys()

@@ -25,6 +25,11 @@ class MainActivity : FlutterActivity() {
                         result.success(intent?.getStringExtra(EXTRA_CHALLENGE_ID))
                         intent?.removeExtra(EXTRA_CHALLENGE_ID)
                     }
+                    "scheduleAlarms" -> {
+                        val alarms = call.argument<List<Map<String, Any?>>>("alarms")
+                            ?: error("Missing alarms")
+                        result.success(ReminderAlarmScheduler.scheduleAll(this, alarms))
+                    }
                     "scheduleAlarm" -> {
                         val exact = ReminderAlarmScheduler.schedule(
                             context = this,

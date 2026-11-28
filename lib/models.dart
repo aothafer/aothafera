@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:flutter/material.dart' show DateUtils, TimeOfDay;
@@ -109,7 +110,9 @@ class Challenge {
   /// معرّف المجموعة اللي التحدي منضم لها، أو null لو تحدٍ منفرد
   String? groupId;
 
-  final List<LogEntry> logs = [];
+  final List<LogEntry> _logs = [];
+  late final List<LogEntry> logs = UnmodifiableListView(_logs);
+  int? _cachedTotalDone;
 
   Challenge({
     required this.id,
@@ -141,7 +144,7 @@ class Challenge {
     'reminder': reminder.toJson(),
     'manuallyCompleted': manuallyCompleted,
     'groupId': groupId,
-    'logs': logs.map((log) => log.toJson()).toList(),
+    'logs': _logs.map((log) => log.toJson()).toList(),
   };
 
   factory Challenge.fromJson(Map<String, dynamic> json) {
@@ -183,7 +186,7 @@ class Challenge {
       manuallyCompleted: json['manuallyCompleted'] as bool? ?? false,
       groupId: json['groupId'] as String?,
     );
-    challenge.logs.addAll(
+    challenge.addLogs(
       (json['logs'] as List<dynamic>? ?? []).map(
         (entry) => LogEntry.fromJson(entry as Map<String, dynamic>),
       ),
@@ -202,7 +205,18 @@ class Challenge {
     return challenge;
   }
 
-  int get totalDone => logs.fold(0, (sum, log) => sum + log.amount);
+  void addLog(LogEntry log) {
+    _logs.add(log);
+    _cachedTotalDone = null;
+  }
+
+  void addLogs(Iterable<LogEntry> entries) {
+    _logs.addAll(entries);
+    _cachedTotalDone = null;
+  }
+
+  int get totalDone =>
+      _cachedTotalDone ??= _logs.fold<int>(0, (sum, log) => sum + log.amount);
 
   int get remaining => max(0, targetMin - totalDone);
 

@@ -19,6 +19,8 @@ class ChallengeProvider extends ChangeNotifier {
   final List<SchedulePlan> _schedules = [];
   Future<void> _writeQueue = Future<void>.value();
   Timer? _expirationTimer;
+  List<Challenge>? _visibleChallengesCache;
+  List<Challenge>? _completedChallengesCache;
   int _nextColor = 0;
   int _nextGroupId = 0;
 
@@ -30,16 +32,26 @@ class ChallengeProvider extends ChangeNotifier {
   List<SchedulePlan> get homeSchedules =>
       _schedules.where((schedule) => schedule.showOnHome).toList();
   List<Challenge> get visibleChallenges =>
-      _challenges.where((c) => c.status == ChallengeStatus.active).toList();
+      _visibleChallengesCache ??= List.unmodifiable(
+        _challenges.where((c) => c.status == ChallengeStatus.active),
+      );
   List<Challenge> get completedChallenges =>
-      _challenges.where((c) => c.status != ChallengeStatus.active).toList();
+      _completedChallengesCache ??= List.unmodifiable(
+        _challenges.where((c) => c.status != ChallengeStatus.active),
+      );
+
+  void _invalidateChallengeStatusCaches() {
+    _visibleChallengesCache = null;
+    _completedChallengesCache = null;
+  }
 
   Future<File> get _dataFile async => File(
     '${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}challenge_data.json',
   );
 
-  /// Load saved state before showing the app. Reminder restoration continues
-  /// in the background so a large reminder set does not delay the first frame.
+  /// Load saved state before showing the app. Already-scheduled reminders are
+  /// retained by Android and iOS, so startup only removes reminders for ended
+  /// challenges in the background.
   Future<void> load() async {
     try {
       final file = await _dataFile;
@@ -53,6 +65,7 @@ class ChallengeProvider extends ChangeNotifier {
             (item) => Challenge.fromJson(item as Map<String, dynamic>),
           ),
         );
+      _invalidateChallengeStatusCaches();
       _groups
         ..clear()
         ..addAll(
@@ -73,27 +86,31 @@ class ChallengeProvider extends ChangeNotifier {
       );
       _nextGroupId = _groups.length;
       _scheduleExpirationCheck();
-      unawaited(_restoreReminders());
+      unawaited(_cancelInactiveReminders());
     } catch (error, stackTrace) {
       debugPrint('Could not load saved challenge data: $error\n$stackTrace');
     }
   }
 
-  Future<void> _restoreReminders() async {
-    final reminders = _challenges.where((c) => c.reminder.enabled).toList();
-    for (var start = 0; start < reminders.length; start += _reminderRestoreBatchSize) {
+  Future<void> _cancelInactiveReminders() async {
+    final reminders = _challenges
+        .where((c) => c.reminder.enabled && c.status != ChallengeStatus.active)
+        .toList();
+    for (
+      var start = 0;
+      start < reminders.length;
+      start += _reminderRestoreBatchSize
+    ) {
       final end = (start + _reminderRestoreBatchSize)
           .clamp(0, reminders.length)
           .toInt();
       for (final challenge in reminders.sublist(start, end)) {
         try {
-          if (challenge.status == ChallengeStatus.active) {
-            await NotificationService.instance.scheduleForChallenge(challenge);
-          } else {
-            await NotificationService.instance.cancelForChallenge(challenge);
-          }
+          await NotificationService.instance.cancelForChallenge(challenge);
         } catch (error, stackTrace) {
-          debugPrint('Could not restore reminder for ${challenge.id}: $error\n$stackTrace');
+          debugPrint(
+            'Could not restore reminder for ${challenge.id}: $error\n$stackTrace',
+          );
         }
       }
       // Let Flutter render and process input between batches.
@@ -187,9 +204,17 @@ class ChallengeProvider extends ChangeNotifier {
       groupId: groupId,
     );
     _challenges.add(challenge);
+    _invalidateChallengeStatusCaches();
     notifyListeners();
     _scheduleExpirationCheck();
     await _persist();
+    if (!reminder.enabled) {
+      return const ReminderScheduleResult(
+        scheduledCount: 0,
+        nextScheduledAt: null,
+        exact: true,
+      );
+    }
     return NotificationService.instance.scheduleForChallenge(challenge);
   }
 
@@ -206,6 +231,8 @@ class ChallengeProvider extends ChangeNotifier {
     String? groupId,
   }) async {
     final challenge = _challenges.firstWhere((c) => c.id == id);
+    final previousDayCount = challenge.totalDays;
+    final hadReminder = challenge.reminder.enabled;
     final days = _durationDays(startDate, endDate);
     challenge
       ..title = title
@@ -219,10 +246,27 @@ class ChallengeProvider extends ChangeNotifier {
       ..reminder = reminder
       ..manuallyCompleted = false
       ..groupId = groupId;
+    _invalidateChallengeStatusCaches();
     notifyListeners();
     _scheduleExpirationCheck();
     await _persist();
-    return NotificationService.instance.scheduleForChallenge(challenge);
+    if (reminder.enabled) {
+      return NotificationService.instance.scheduleForChallenge(
+        challenge,
+        previousDayCount: previousDayCount,
+      );
+    }
+    if (hadReminder) {
+      await NotificationService.instance.cancelForChallenge(
+        challenge,
+        dayCount: previousDayCount,
+      );
+    }
+    return const ReminderScheduleResult(
+      scheduledCount: 0,
+      nextScheduledAt: null,
+      exact: true,
+    );
   }
 
   int _durationDays(DateTime startDate, DateTime endDate) {
@@ -233,7 +277,8 @@ class ChallengeProvider extends ChangeNotifier {
 
   Future<void> addLog(String challengeId, int amount) async {
     final challenge = _challenges.firstWhere((c) => c.id == challengeId);
-    challenge.logs.add(LogEntry(date: DateTime.now(), amount: amount));
+    challenge.addLog(LogEntry(date: DateTime.now(), amount: amount));
+    _invalidateChallengeStatusCaches();
     notifyListeners();
     _scheduleExpirationCheck();
     await _persist();
@@ -253,6 +298,7 @@ class ChallengeProvider extends ChangeNotifier {
       return false;
     }
     challenge.manuallyCompleted = true;
+    _invalidateChallengeStatusCaches();
     notifyListeners();
     _scheduleExpirationCheck();
     await _persist();
@@ -282,6 +328,7 @@ class ChallengeProvider extends ChangeNotifier {
             (c) => c.status != ChallengeStatus.active && c.reminder.enabled,
           )
           .toList();
+      _invalidateChallengeStatusCaches();
       notifyListeners();
       for (final challenge in justEnded) {
         unawaited(NotificationService.instance.cancelForChallenge(challenge));
@@ -294,6 +341,7 @@ class ChallengeProvider extends ChangeNotifier {
     final challenge = _challenges.firstWhere((c) => c.id == challengeId);
     unawaited(NotificationService.instance.cancelForChallenge(challenge));
     _challenges.removeWhere((c) => c.id == challengeId);
+    _invalidateChallengeStatusCaches();
     notifyListeners();
     _scheduleExpirationCheck();
     unawaited(

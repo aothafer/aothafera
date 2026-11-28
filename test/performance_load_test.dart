@@ -112,10 +112,22 @@ void main() {
       await provider.load();
       loadWatch.stop();
       expect(provider.challenges, hasLength(challengeCount));
+      final cachedVisibleChallenges = provider.visibleChallenges;
+      expect(
+        identical(cachedVisibleChallenges, provider.visibleChallenges),
+        isTrue,
+      );
+      final trackedChallenge = provider.challenges.first;
+      final oldTotal = trackedChallenge.totalDone;
 
       final persistWatch = Stopwatch()..start();
-      await provider.addLog(provider.challenges.first.id, 5);
+      await provider.addLog(trackedChallenge.id, 5);
       persistWatch.stop();
+      expect(trackedChallenge.totalDone, oldTotal + 5);
+      expect(
+        identical(cachedVisibleChallenges, provider.visibleChallenges),
+        isFalse,
+      );
       final persisted =
           jsonDecode(await dataFile.readAsString()) as Map<String, dynamic>;
       final first =
@@ -160,7 +172,7 @@ Challenge _challenge(
     reminder: ReminderSettings(enabled: remindersEnabled),
   );
   for (var log = 0; log < logCount; log++) {
-    challenge.logs.add(
+    challenge.addLog(
       LogEntry(
         date: start.add(Duration(days: log % 11)),
         amount: 5 + log,

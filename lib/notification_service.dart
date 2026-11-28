@@ -31,6 +31,55 @@ class ReminderScheduleResult {
   });
 }
 
+class _ChallengeProgressIndex {
+  final List<int> _days;
+  final List<int> _prefixTotals;
+
+  _ChallengeProgressIndex(Iterable<LogEntry> logs)
+    : _days = <int>[],
+      _prefixTotals = <int>[] {
+    final totalsByDay = <int, int>{};
+    for (final log in logs) {
+      final day = DateTime(
+        log.date.year,
+        log.date.month,
+        log.date.day,
+      ).millisecondsSinceEpoch;
+      totalsByDay.update(
+        day,
+        (amount) => amount + log.amount,
+        ifAbsent: () => log.amount,
+      );
+    }
+    _days.addAll(totalsByDay.keys);
+    _days.sort();
+    var total = 0;
+    for (final day in _days) {
+      total += totalsByDay[day]!;
+      _prefixTotals.add(total);
+    }
+  }
+
+  int completedBefore(DateTime exclusiveDate) {
+    final exclusiveDay = DateTime(
+      exclusiveDate.year,
+      exclusiveDate.month,
+      exclusiveDate.day,
+    ).millisecondsSinceEpoch;
+    var low = 0;
+    var high = _days.length;
+    while (low < high) {
+      final middle = low + ((high - low) >> 1);
+      if (_days[middle] < exclusiveDay) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low == 0 ? 0 : _prefixTotals[low - 1];
+  }
+}
+
 /// المسؤول عن جدولة/إلغاء تنبيهات التحديات كإشعارات حقيقية من نظام
 /// التشغيل، مستقلة تمامًا عن كون التطبيق فاتح أو مقفول.
 class NotificationService {
@@ -62,14 +111,21 @@ class NotificationService {
     await _plugin.initialize(settings);
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      // Remove one-shot plugin alarms from older app versions. Native alarm
-      // scheduling below now owns the ringing service and stop action.
+      // Older releases represented the main alarm as a plugin notification.
+      // Current nudge IDs set bit 30, so keep those scheduled notifications.
       try {
         final legacyRequests = await _plugin.pendingNotificationRequests();
-        for (final request in legacyRequests) {
-          await _plugin.cancel(request.id);
+        final legacyAlarmIds = legacyRequests
+            .where((request) => (request.id & 0x40000000) == 0)
+            .map((request) => request.id)
+            .toList();
+        for (var start = 0; start < legacyAlarmIds.length; start += 24) {
+          final end = (start + 24).clamp(0, legacyAlarmIds.length).toInt();
+          await Future.wait<void>([
+            for (final id in legacyAlarmIds.sublist(start, end))
+              _plugin.cancel(id),
+          ]);
         }
-        await _settingsChannel.invokeMethod<void>('restoreAlarms');
       } catch (error) {
         debugPrint('Could not migrate pending reminders: $error');
       }
@@ -153,15 +209,28 @@ class NotificationService {
       (_idFor(challengeId, dayIndex) ^ 0x40000000) & 0x7fffffff;
 
   /// بيحذف كل التنبيهات المجدولة لتحدي معين.
-  Future<void> cancelForChallenge(Challenge c) async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+  Future<void> cancelForChallenge(Challenge c, {int? dayCount}) async {
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (isAndroid) {
       await _settingsChannel.invokeMethod<void>('cancelChallengeAlarms', {
         'challengeId': c.id,
       });
     }
-    for (var i = 0; i < c.totalDays; i++) {
-      await _plugin.cancel(_idFor(c.id, i));
-      await _plugin.cancel(_nudgeIdFor(c.id, i));
+    final daysToCancel = dayCount == null || dayCount < c.totalDays
+        ? c.totalDays
+        : dayCount;
+    const cancellationBatchSize = 24;
+    for (var start = 0; start < daysToCancel; start += cancellationBatchSize) {
+      final end = (start + cancellationBatchSize)
+          .clamp(0, daysToCancel)
+          .toInt();
+      await Future.wait<void>([
+        for (var day = start; day < end; day++) ...[
+          if (!isAndroid) _plugin.cancel(_idFor(c.id, day)),
+          _plugin.cancel(_nudgeIdFor(c.id, day)),
+        ],
+      ]);
     }
   }
 
@@ -197,9 +266,12 @@ class NotificationService {
   /// بيجدول تنبيه لكل يوم من أيام التحدي حسب إعدادات reminder بتاعته.
   /// أي يوم معاده فات بالفعل بيتجاهل، ولو التنبيه متوقف بيلغي أي جدولة
   /// قديمة بس من غير ما يحط جديدة.
-  Future<ReminderScheduleResult> scheduleForChallenge(Challenge c) async {
+  Future<ReminderScheduleResult> scheduleForChallenge(
+    Challenge c, {
+    int? previousDayCount,
+  }) async {
     try {
-      await cancelForChallenge(c);
+      await cancelForChallenge(c, dayCount: previousDayCount);
       if (!c.reminder.enabled) {
         return const ReminderScheduleResult(
           scheduledCount: 0,
@@ -214,6 +286,11 @@ class NotificationService {
           >();
       var exact = await android?.canScheduleExactNotifications() ?? true;
       final now = tz.TZDateTime.now(tz.local);
+      final isAndroid =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      final progressIndex = _ChallengeProgressIndex(c.logs);
+      final nativeAlarms = <Map<String, Object?>>[];
+      final pendingNudges = <Future<void>>[];
       DateTime? nextScheduledAt;
       var scheduledCount = 0;
 
@@ -231,25 +308,29 @@ class NotificationService {
 
         final id = _idFor(c.id, day);
         final nudgeId = _nudgeIdFor(c.id, day);
-        // Replacing a challenge schedule must also remove yesterday's pending
-        // follow-up nudges, including when the day's alarm already passed.
-        await _plugin.cancel(nudgeId);
         if (!scheduled.isAfter(now)) continue;
 
-        final (dailyMin, dailyMax) = _dailyRangeForDate(c, date);
+        final (dailyMin, dailyMax) = _dailyRangeForDate(c, date, progressIndex);
         final body =
             'المتوسط المطلوب الآن $dailyMin–$dailyMax ${c.unit} يوميًا. '
             'التسويف قد يراكم المطلوب ويبعدك عن هدفك.';
-        final scheduledExactly =
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-            ? await _scheduleNativeAlarm(
-                id: id,
-                scheduledAt: scheduled,
-                title: 'وقت "${c.title}"',
-                body: body,
-                challengeId: c.id,
-              )
+        final scheduledExactly = isAndroid
+            ? true
             : await _schedulePluginNotification(id, c, scheduled, exact);
+        if (isAndroid) {
+          nativeAlarms.add({
+            'id': id,
+            'atMillis': scheduled.millisecondsSinceEpoch,
+            'title': 'وقت "${c.title}"',
+            'body': body,
+            'year': date.year,
+            'month': date.month,
+            'day': date.day,
+            'hour': time.hour,
+            'minute': time.minute,
+            'challengeId': c.id,
+          });
+        }
         final nudgeAt = scheduled.add(const Duration(minutes: 45));
         final endOfDay = tz.TZDateTime(
           tz.local,
@@ -261,22 +342,33 @@ class NotificationService {
         );
         final nudgeTime = nudgeAt.isAfter(endOfDay) ? endOfDay : nudgeAt;
         if (nudgeTime.isAfter(now) && nudgeTime.isAfter(scheduled)) {
-          await _plugin.zonedSchedule(
-            nudgeId,
-            'تذكير بتقدم "${c.title}"',
-            _missedNudgeBody(c, date),
-            nudgeTime,
-            _nudgeNotificationDetails,
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            payload: c.id,
+          pendingNudges.add(
+            _plugin.zonedSchedule(
+              nudgeId,
+              'تذكير بتقدم "${c.title}"',
+              _missedNudgeBody(c, date, progressIndex),
+              nudgeTime,
+              _nudgeNotificationDetails,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+              payload: c.id,
+            ),
           );
+          if (pendingNudges.length >= 16) {
+            await Future.wait<void>(pendingNudges);
+            pendingNudges.clear();
+          }
         }
         exact = exact && scheduledExactly;
         scheduledCount++;
         nextScheduledAt ??= scheduled;
       }
+
+      if (nativeAlarms.isNotEmpty) {
+        exact = exact && await _scheduleNativeAlarms(nativeAlarms);
+      }
+      if (pendingNudges.isNotEmpty) await Future.wait<void>(pendingNudges);
 
       return ReminderScheduleResult(
         scheduledCount: scheduledCount,
@@ -294,7 +386,11 @@ class NotificationService {
     }
   }
 
-  (int, int) _dailyRangeForDate(Challenge challenge, DateTime date) {
+  (int, int) _dailyRangeForDate(
+    Challenge challenge,
+    DateTime date,
+    _ChallengeProgressIndex progressIndex,
+  ) {
     final dateOnly = DateTime(date.year, date.month, date.day);
     final end = DateTime(
       challenge.endDate.year,
@@ -305,11 +401,9 @@ class NotificationService {
       1,
       challenge.totalDays,
     );
-    final completedBefore = challenge.logs
-        .where(
-          (log) => log.date.isBefore(dateOnly.add(const Duration(days: 1))),
-        )
-        .fold<int>(0, (sum, log) => sum + log.amount);
+    final completedBefore = progressIndex.completedBefore(
+      dateOnly.add(const Duration(days: 1)),
+    );
     final minRemaining = (challenge.targetMin - completedBefore).clamp(
       0,
       challenge.targetMin,
@@ -321,7 +415,11 @@ class NotificationService {
     return ((minRemaining / days).ceil(), (maxRemaining / days).ceil());
   }
 
-  String _missedNudgeBody(Challenge challenge, DateTime alarmDate) {
+  String _missedNudgeBody(
+    Challenge challenge,
+    DateTime alarmDate,
+    _ChallengeProgressIndex progressIndex,
+  ) {
     final tomorrow = DateTime(
       alarmDate.year,
       alarmDate.month,
@@ -333,13 +431,9 @@ class NotificationService {
       challenge.endDate.day,
     );
     final remainingDays = end.difference(tomorrow).inDays + 1;
-    final completedBefore = challenge.logs
-        .where(
-          (log) => log.date.isBefore(
-            DateTime(alarmDate.year, alarmDate.month, alarmDate.day),
-          ),
-        )
-        .fold<int>(0, (sum, log) => sum + log.amount);
+    final completedBefore = progressIndex.completedBefore(
+      DateTime(alarmDate.year, alarmDate.month, alarmDate.day),
+    );
     final minRemaining = (challenge.targetMin - completedBefore).clamp(
       0,
       challenge.targetMin,
@@ -359,27 +453,11 @@ class NotificationService {
         'افتح التطبيق وسجّل تقدمك.';
   }
 
-  Future<bool> _scheduleNativeAlarm({
-    required int id,
-    required tz.TZDateTime scheduledAt,
-    required String title,
-    required String body,
-    String? challengeId,
-  }) async {
-    return await _settingsChannel.invokeMethod<bool>('scheduleAlarm', {
-          'id': id,
-          'atMillis': scheduledAt.millisecondsSinceEpoch,
-          'title': title,
-          'body': body,
-          'year': scheduledAt.year,
-          'month': scheduledAt.month,
-          'day': scheduledAt.day,
-          'hour': scheduledAt.hour,
-          'minute': scheduledAt.minute,
-          'challengeId': challengeId,
-        }) ??
-        false;
-  }
+  Future<bool> _scheduleNativeAlarms(List<Map<String, Object?>> alarms) async =>
+      await _settingsChannel.invokeMethod<bool>('scheduleAlarms', {
+        'alarms': alarms,
+      }) ??
+      false;
 
   Future<bool> _schedulePluginNotification(
     int id,

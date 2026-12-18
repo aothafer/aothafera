@@ -37,8 +37,14 @@ jobs:
 
       - name: Build APK
         run: |
-          flutter build apk --release --build-number=$((100 + GITHUB_RUN_NUMBER))
+          flutter build apk --release --build-number=$((5000 + GITHUB_RUN_NUMBER))
           cp build/app/outputs/flutter-apk/app-release.apk aothafera.apk
+
+      - name: Show APK version and signing certificate
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt" dump badging aothafera.apk | head -1
+          "$tools/apksigner" verify --print-certs aothafera.apk
 
       - uses: actions/upload-artifact@v4
         with:

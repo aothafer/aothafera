@@ -30,6 +30,17 @@ android {
         versionName = flutter.versionName
     }
 
+    // CI passes the shared key explicitly: the default debug keystore location
+    // differs between machines, and Gradle silently creates a new key there.
+    System.getenv("APK_KEYSTORE_PATH")?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

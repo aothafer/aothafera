@@ -28,8 +28,8 @@ jobs:
       - name: Restore signing key
         if: env.KEYSTORE != ''
         run: |
-          mkdir -p ~/.android
-          echo "$KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "APK_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings

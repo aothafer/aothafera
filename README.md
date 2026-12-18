@@ -2,7 +2,7 @@
 
 تطبيق Android يساعدك على تحويل أهدافك إلى تحديات، تسجيل تقدمك، والالتزام بالتذكيرات اليومية.
 
-**[تنزيل أحدث إصدار APK](https://github.com/aothafer/aothafera/releases/latest)** · **[عرض كل الإصدارات](https://github.com/aothafer/aothafera/releases)**
+**[تنزيل أحدث إصدار APK](https://github.com/aothafer/aothafera/releases/latest/download/aothafera.apk)** · **[عرض كل الإصدارات](https://github.com/aothafer/aothafera/releases)**
 
 ## المزايا
 

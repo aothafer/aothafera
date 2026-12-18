@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'add_challenge_screen.dart';
 import 'home_screen.dart';
+import 'last_visit.dart';
 import 'quotes.dart';
 import 'route_observer.dart';
 import 'theme.dart';
@@ -172,6 +173,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                       ),
                     ),
                   ),
+                  const LastVisitBanner(),
                   FadeTransition(
                     opacity: _fade(0.75, 1.0),
                     child: Column(

@@ -17,69 +17,52 @@ import androidx.core.app.NotificationCompat
 class RingingAlarmService : Service() {
     private var player: MediaPlayer? = null
 
+    private data class ActiveAlarm(val challengeId: String?, val title: String, val body: String)
+
+    // All alarms that fired since the last stop. Alarms sharing a time share one
+    // ringtone, but each keeps its own notification.
+    private val activeAlarms = LinkedHashMap<Int, ActiveAlarm>()
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            val challengeId = intent.getStringExtra("challengeId")
-            val alarmId = intent.getIntExtra("alarmId", NOTIFICATION_ID)
-            val title = intent.getStringExtra("title") ?: "حان وقت تحديك"
-            val body = intent.getStringExtra("body") ?: "سجّل تقدمك في التحدي"
+            activeAlarms.clear()
             stopRinging()
-            if (!challengeId.isNullOrBlank()) {
-                showProgressNotification(alarmId, challengeId, title, body)
-            }
             return START_NOT_STICKY
         }
 
         val alarmId = intent?.getIntExtra("id", NOTIFICATION_ID) ?: NOTIFICATION_ID
-        val challengeId = intent?.getStringExtra("challengeId")
-        val title = intent?.getStringExtra("title") ?: "حان وقت تحديك"
-        val body = intent?.getStringExtra("body") ?: "افتح التطبيق وسجّل تقدمك"
-        startForeground(
-            NOTIFICATION_ID,
-            createRingingNotification(alarmId, challengeId, title, body),
+        val alarm = ActiveAlarm(
+            challengeId = intent?.getStringExtra("challengeId"),
+            title = intent?.getStringExtra("title") ?: "حان وقت تحديك",
+            body = intent?.getStringExtra("body") ?: "افتح التطبيق وسجّل تقدمك",
         )
+        activeAlarms[alarmId] = alarm
+        startForeground(NOTIFICATION_ID, createRingingNotification())
+        if (!alarm.challengeId.isNullOrBlank()) {
+            showProgressNotification(alarmId, alarm.challengeId, alarm.title, alarm.body)
+        }
         startAlarmTone()
-        return START_STICKY
+        // Redeliver every alarm that is still ringing if Android restarts us.
+        return START_REDELIVER_INTENT
     }
 
-    private fun createRingingNotification(
-        alarmId: Int,
-        challengeId: String?,
-        title: String,
-        body: String,
-    ): Notification {
+    private fun createRingingNotification(): Notification {
         ensureChannel()
         val stopIntent = Intent(this, RingingAlarmService::class.java)
             .setAction(ACTION_STOP)
-            .putExtra("alarmId", alarmId)
-            .putExtra("challengeId", challengeId)
-            .putExtra("title", title)
-            .putExtra("body", body)
         val stopPendingIntent = PendingIntent.getService(
             this,
             STOP_REQUEST_CODE,
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val openIntent = Intent(this, MainActivity::class.java)
-            .addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
-            )
-        if (!challengeId.isNullOrBlank()) {
-            openIntent.putExtra(MainActivity.EXTRA_CHALLENGE_ID, challengeId)
-        }
-        val openPendingIntent = PendingIntent.getActivity(
-            this,
-            alarmId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val single = activeAlarms.values.singleOrNull()
+        val title = single?.title ?: "منبه التحديات (${activeAlarms.size})"
+        val body = single?.body ?: activeAlarms.values.joinToString("، ") { it.title }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_logo)
             .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
             .setContentTitle(title)
@@ -90,13 +73,39 @@ class RingingAlarmService : Service() {
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openPendingIntent)
+            .setContentIntent(openAppIntent(NOTIFICATION_ID, single?.challengeId))
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "إيقاف المنبه",
                 stopPendingIntent,
             )
-            .build()
+        if (single == null) {
+            val style = NotificationCompat.InboxStyle()
+            activeAlarms.values.forEach { style.addLine(it.title) }
+            builder.setStyle(style)
+        }
+        return builder.build()
+    }
+
+    private fun openAppIntent(requestCode: Int, challengeId: String?): PendingIntent {
+        val openIntent = Intent(this, MainActivity::class.java)
+            // A distinct action keeps the alarm scheduler's intents (same request
+            // code, no extras) from overwriting the challenge id stored here.
+            .setAction("com.example.challenge_tracker.OPEN_$requestCode")
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        if (!challengeId.isNullOrBlank()) {
+            openIntent.putExtra(MainActivity.EXTRA_CHALLENGE_ID, challengeId)
+        }
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun showProgressNotification(
@@ -106,19 +115,6 @@ class RingingAlarmService : Service() {
         body: String,
     ) {
         ensureFollowUpChannel()
-        val openIntent = Intent(this, MainActivity::class.java)
-            .addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
-            )
-            .putExtra(MainActivity.EXTRA_CHALLENGE_ID, challengeId)
-        val openPendingIntent = PendingIntent.getActivity(
-            this,
-            alarmId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         val notification = NotificationCompat.Builder(this, FOLLOW_UP_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_logo)
             .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
@@ -126,7 +122,7 @@ class RingingAlarmService : Service() {
             .setContentText(body)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setContentIntent(openPendingIntent)
+            .setContentIntent(openAppIntent(alarmId, challengeId))
             .build()
         getSystemService(NotificationManager::class.java).notify(alarmId, notification)
     }

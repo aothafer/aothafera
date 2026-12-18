@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'challenge_provider.dart';
 import 'home_screen.dart';
+import 'last_visit.dart';
 import 'notification_service.dart';
 import 'route_observer.dart';
 import 'welcome_screen.dart';
@@ -22,6 +23,7 @@ void main() async {
   await NotificationService.instance.init();
   final challengeProvider = ChallengeProvider();
   await challengeProvider.load();
+  await LastVisitTracker.instance.recordVisit();
   runApp(
     ChangeNotifierProvider.value(
       value: challengeProvider,
@@ -38,9 +40,21 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: LastVisitTracker.instance.recordVisit,
+      onPause: LastVisitTracker.instance.recordVisit,
+    );
     _alarmIntentChannel.setMethodCallHandler(_handleAlarmIntent);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {

@@ -5,6 +5,7 @@ import 'add_challenge_screen.dart';
 import 'challenge_detail_sheet.dart';
 import 'challenge_provider.dart';
 import 'completed_challenges_screen.dart';
+import 'last_visit.dart';
 import 'models.dart';
 import 'schedule_models.dart';
 import 'schedule_screen.dart';
@@ -292,6 +293,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: Column(
         children: [
           _HeaderBanner(schedules: provider.homeSchedules),
+          const LastVisitBanner(),
           Expanded(
             child: items.isEmpty
                 ? const _EmptyState()

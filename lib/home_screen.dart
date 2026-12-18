@@ -831,7 +831,7 @@ class _ScheduleBannerPage extends StatelessWidget {
                     const Expanded(
                       child: Center(
                         child: Text(
-                          'اليوم ده فاضي في جدولك\nاضغط عشان تشوف جدولك كامل',
+                          'لا مواعيد في جدولك اليوم\nاضغط لعرض جدولك كاملًا',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: AppColors.cream, height: 1.8),
                         ),

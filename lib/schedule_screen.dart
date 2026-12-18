@@ -209,7 +209,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       );
       if (_entries.any((entry) => !nextRange.containsDate(entry.date))) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('فيه مواعيد خارج الفترة الجديدة. احذفها أو اختار تاريخًا يشملها.')),
+          const SnackBar(content: Text('توجد مواعيد خارج الفترة الجديدة. احذفها أو اختر تاريخًا يشملها.')),
         );
         return;
       }
@@ -226,7 +226,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
     );
     if (_entries.any((entry) => !nextRange.containsDate(entry.date))) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('فيه مواعيد خارج الفترة دي. احذفها الأول أو احتفظ بالفترة الحالية.')),
+        const SnackBar(content: Text('توجد مواعيد خارج هذه الفترة. احذفها أولًا أو احتفظ بالفترة الحالية.')),
       );
       return;
     }
@@ -345,7 +345,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
             value: _showOnHome,
             activeTrackColor: AppColors.mustard,
             title: const Text('أظهره في شاشة التحديات'),
-            subtitle: const Text('تقدر تفتحه من الشريط المتحرك بجوار لوحة الطريق.'),
+            subtitle: const Text('يمكنك فتحه من الشريط المتحرك بجوار لوحة الطريق.'),
             onChanged: (value) => setState(() => _showOnHome = value),
           ),
           const SizedBox(height: 12),
@@ -355,7 +355,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
               TextButton.icon(onPressed: _addEntry, icon: const Icon(Icons.add), label: const Text('إضافة موعد')),
             ],
           ),
-          const Text('أضف أي عدد من البنود؛ مفيش قالب بعدد خانات ثابت.', style: TextStyle(color: AppColors.muted)),
+          const Text('أضف أي عدد من البنود؛ لا يوجد قالب بعدد خانات ثابت.', style: TextStyle(color: AppColors.muted)),
           const SizedBox(height: 10),
           if (_entries.isEmpty)
             const _NoEntriesCard()
@@ -378,7 +378,7 @@ class _NoEntriesCard extends StatelessWidget {
     color: AppColors.surface,
     child: const Padding(
       padding: EdgeInsets.all(20),
-      child: Row(children: [Icon(Icons.add_task, color: AppColors.tealLight), SizedBox(width: 12), Expanded(child: Text('جدولك فاضي لسه. أضف أول موعد عشان تظهر الفترات المتاحة.'))]),
+      child: Row(children: [Icon(Icons.add_task, color: AppColors.tealLight), SizedBox(width: 12), Expanded(child: Text('جدولك فارغ حتى الآن. أضف أول موعد لتظهر الفترات المتاحة.'))]),
     ),
   );
 }
@@ -605,7 +605,7 @@ class _ScheduleDetailScreenState extends State<ScheduleDetailScreen> {
           Text('مواعيد اليوم', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           if (entries.isEmpty)
-            const Card(color: AppColors.surface, child: Padding(padding: EdgeInsets.all(18), child: Text('اليوم ده فاضي في جدولك. اختار نشاط أو خصص الوقت لتحدٍ.')))
+            const Card(color: AppColors.surface, child: Padding(padding: EdgeInsets.all(18), child: Text('لا مواعيد في جدولك اليوم. اختر نشاطًا أو خصص الوقت لتحدٍّ.')))
           else
             ...entries.map((entry) => _TimelineEntry(entry: entry)),
           if (entries.isNotEmpty) ...[
@@ -613,7 +613,7 @@ class _ScheduleDetailScreenState extends State<ScheduleDetailScreen> {
             Text('فترات متاحة', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
             if (freeSlots.isEmpty)
-              const Text('مافيش فترة متاحة مدتها نصف ساعة أو أكتر بين ٦ صباحًا و١١ مساءً.', style: TextStyle(color: AppColors.muted))
+              const Text('لا توجد فترة متاحة مدتها نصف ساعة أو أكثر بين ٦ صباحًا و١١ مساءً.', style: TextStyle(color: AppColors.muted))
             else
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final slot in freeSlots)

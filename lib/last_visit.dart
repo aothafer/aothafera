@@ -5,38 +5,44 @@ import 'package:path_provider/path_provider.dart';
 
 import 'theme.dart';
 
-/// يحفظ تاريخ آخر مرة فُتح فيها التطبيق قبل اليوم.
+/// يحفظ وقت آخر استخدام للتطبيق.
 class LastVisitTracker {
   LastVisitTracker._();
   static final LastVisitTracker instance = LastVisitTracker._();
 
-  /// آخر يوم زيارة سابق، أو null في أول استخدام.
+  /// وقت الزيارة السابقة، أو null في أول استخدام.
   final ValueNotifier<DateTime?> previousVisit = ValueNotifier(null);
 
   Future<void> _queue = Future<void>.value();
 
-  /// يُستدعى عند فتح التطبيق وعند الرجوع إليه وعند مغادرته.
-  Future<void> recordVisit() => _queue = _queue.then((_) => _record());
+  /// يُستدعى عند فتح التطبيق وعند الرجوع إليه.
+  Future<void> recordOpen() => _enqueue(showPrevious: true);
 
-  Future<void> _record() async {
+  /// يُستدعى عند مغادرة التطبيق.
+  Future<void> recordLeave() => _enqueue(showPrevious: false);
+
+  Future<void> _enqueue({required bool showPrevious}) =>
+      _queue = _queue.then((_) => _record(showPrevious));
+
+  Future<void> _record(bool showPrevious) async {
     try {
       final directory = await getApplicationDocumentsDirectory();
       final file = File(
         '${directory.path}${Platform.pathSeparator}last_visit.txt',
       );
-      // السطر الأول: آخر فتح. السطر الثاني: آخر يوم زيارة قبله.
       final lines = await file.exists()
           ? await file.readAsLines()
           : const <String>[];
       final last = lines.isEmpty ? null : DateTime.tryParse(lines.first);
-      var previous = lines.length < 2 ? null : DateTime.tryParse(lines[1]);
       final now = DateTime.now();
-      if (last != null && !DateUtils.isSameDay(last, now)) previous = last;
-      await file.writeAsString(
-        '${now.toIso8601String()}\n${previous?.toIso8601String() ?? ''}',
-        flush: true,
-      );
-      previousVisit.value = previous;
+      // الرجوع خلال أقل من دقيقة (كنافذة طلب الإذن) ليس زيارة جديدة.
+      if (showPrevious &&
+          last != null &&
+          (previousVisit.value == null ||
+              now.difference(last) >= const Duration(minutes: 1))) {
+        previousVisit.value = last;
+      }
+      await file.writeAsString(now.toIso8601String(), flush: true);
     } catch (error) {
       debugPrint('Could not record last visit: $error');
     }
@@ -57,6 +63,17 @@ String daysAgoLabel(int days) {
   return 'منذ $days يومًا';
 }
 
+String lastVisitMessage(DateTime previous, DateTime now) {
+  final days = calendarDaysBetween(previous, now);
+  final hour = previous.hour % 12 == 0 ? 12 : previous.hour % 12;
+  final minute = previous.minute.toString().padLeft(2, '0');
+  final time = 'الساعة $hour:$minute ${previous.hour < 12 ? 'ص' : 'م'}';
+  if (days <= 0) return 'آخر مرة كنت هنا: اليوم $time';
+  return 'آخر مرة كنت هنا: ${_weekdays[previous.weekday - 1]} '
+      '${previous.day} ${_months[previous.month - 1]} ${previous.year} '
+      '$time (${daysAgoLabel(days)})';
+}
+
 class LastVisitBanner extends StatelessWidget {
   const LastVisitBanner({super.key});
 
@@ -66,8 +83,7 @@ class LastVisitBanner extends StatelessWidget {
       valueListenable: LastVisitTracker.instance.previousVisit,
       builder: (context, previous, _) {
         if (previous == null) return const SizedBox.shrink();
-        final days = calendarDaysBetween(previous, DateTime.now());
-        if (days < 1) return const SizedBox.shrink();
+        final message = lastVisitMessage(previous, DateTime.now());
         return Container(
           width: double.infinity,
           margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -76,39 +92,34 @@ class LastVisitBanner extends StatelessWidget {
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(16),
           ),
-          child: Text(
-            'آخر مرة كنت هنا: ${_weekdays[previous.weekday - 1]} '
-            '${previous.day} ${_months[previous.month - 1]} ${previous.year} '
-            '(${daysAgoLabel(days)})',
-            textAlign: TextAlign.center,
-          ),
+          child: Text(message, textAlign: TextAlign.center),
         );
       },
     );
   }
-
-  static const _months = [
-    'يناير',
-    'فبراير',
-    'مارس',
-    'أبريل',
-    'مايو',
-    'يونيو',
-    'يوليو',
-    'أغسطس',
-    'سبتمبر',
-    'أكتوبر',
-    'نوفمبر',
-    'ديسمبر',
-  ];
-
-  static const _weekdays = [
-    'الاثنين',
-    'الثلاثاء',
-    'الأربعاء',
-    'الخميس',
-    'الجمعة',
-    'السبت',
-    'الأحد',
-  ];
 }
+
+const _months = [
+  'يناير',
+  'فبراير',
+  'مارس',
+  'أبريل',
+  'مايو',
+  'يونيو',
+  'يوليو',
+  'أغسطس',
+  'سبتمبر',
+  'أكتوبر',
+  'نوفمبر',
+  'ديسمبر',
+];
+
+const _weekdays = [
+  'الاثنين',
+  'الثلاثاء',
+  'الأربعاء',
+  'الخميس',
+  'الجمعة',
+  'السبت',
+  'الأحد',
+];

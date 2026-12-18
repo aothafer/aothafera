@@ -152,7 +152,7 @@ class _AddChallengeScreenState extends State<AddChallengeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'ميعاد التنبيه لليوم ده فات بالفعل. اختر وقتًا قادمًا عشان التنبيه يرن.',
+          'لقد فات موعد تنبيه هذا اليوم. اختر وقتًا قادمًا ليرنّ التنبيه.',
         ),
         duration: Duration(seconds: 5),
       ),
@@ -328,11 +328,11 @@ class _AddChallengeScreenState extends State<AddChallengeScreen> {
           final choice = await showDialog<String>(
             context: context,
             builder: (dialogContext) => AlertDialog(
-              title: const Text('ميعاد تنبيه اليوم فات'),
+              title: const Text('فات موعد تنبيه اليوم'),
               content: Text(
                 hasLaterDays
-                    ? 'التنبيه ده مش هيرن النهارده لأن ميعاده عدى. يمكنك تغيير ميعاد اليوم فقط، أو المتابعة من غير تنبيه النهارده؛ مواعيد باقي الأيام هتفضل زي ما هي.'
-                    : 'ميعاد اليوم عدى ومفيش أيام تانية في مدة التحدي. غيّر وقت التنبيه لوقت قادم، أو أوقف التذكير.',
+                    ? 'لن يرنّ تنبيه اليوم لأن موعده قد فات. يمكنك تغيير موعد اليوم فقط، أو المتابعة دون تنبيه اليوم؛ وستبقى مواعيد الأيام الأخرى كما هي.'
+                    : 'فات موعد اليوم ولا توجد أيام أخرى في مدة التحدي. غيّر وقت التنبيه إلى وقت قادم، أو أوقف التذكير.',
               ),
               actions: [
                 TextButton(
@@ -341,7 +341,7 @@ class _AddChallengeScreenState extends State<AddChallengeScreen> {
                 ),
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext, 'edit'),
-                  child: const Text('تغيير ميعاد اليوم'),
+                  child: const Text('تغيير موعد اليوم'),
                 ),
                 if (hasLaterDays)
                   FilledButton(
@@ -424,7 +424,7 @@ class _AddChallengeScreenState extends State<AddChallengeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'حصلت مشكلة أثناء حفظ التحدي. راجع مساحة الجهاز وحاول مرة أخرى.',
+            'حدثت مشكلة أثناء حفظ التحدي. راجع مساحة الجهاز وحاول مرة أخرى.',
           ),
           duration: Duration(seconds: 6),
         ),
@@ -666,7 +666,7 @@ class _ReminderSection extends StatelessWidget {
             const SizedBox(height: 8),
             const SizedBox(height: 8),
             Text(
-              'الوقت ده يتكرر كل يوم، ويمكنك اختيار أيام معينة بوقت مختلف.',
+              'يتكرر هذا الوقت كل يوم، ويمكنك تخصيص وقت مختلف لأيام معينة.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),

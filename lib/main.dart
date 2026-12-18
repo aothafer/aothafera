@@ -23,7 +23,7 @@ void main() async {
   await NotificationService.instance.init();
   final challengeProvider = ChallengeProvider();
   await challengeProvider.load();
-  await LastVisitTracker.instance.recordVisit();
+  await LastVisitTracker.instance.recordOpen();
   runApp(
     ChangeNotifierProvider.value(
       value: challengeProvider,
@@ -52,8 +52,8 @@ class _MyAppState extends State<MyApp> {
   void initState() {
     super.initState();
     _lifecycleListener = AppLifecycleListener(
-      onResume: LastVisitTracker.instance.recordVisit,
-      onPause: LastVisitTracker.instance.recordVisit,
+      onResume: LastVisitTracker.instance.recordOpen,
+      onPause: LastVisitTracker.instance.recordLeave,
     );
     _alarmIntentChannel.setMethodCallHandler(_handleAlarmIntent);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
